@@ -3,7 +3,9 @@
 The household pantry: what is in the pantry, fridge and freezer. FastAPI, server-rendered
 pages with HTMX, installable as a PWA. Data is in Postgres schema `pantry`.
 
-So far: products, stock on hand, and adding and removing stock by hand.
+So far: products, locations, stock on hand, and adding and removing stock by hand.
+`pantry.shelf_life` holds sourced default shelf lives for the seeded foods; nothing
+uses it yet.
 
 **Recipes are written by people, never by AI.** This repo has no LLM client, and its
 migrations create no recipe tables (see below).

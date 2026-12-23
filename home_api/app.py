@@ -1,5 +1,6 @@
 """The pantry web app: server-rendered pages, boosted by HTMX."""
 
+import unicodedata
 from contextlib import asynccontextmanager
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -21,6 +22,8 @@ templates = Jinja2Templates(directory=HERE / "templates")
 
 UNITS = ("g", "ml", "each")
 NAME_MAX = 200  # also a check on pantry.product
+LOCATION_MAX = 100  # also a check on pantry.location
+LOCATION_KINDS = ("pantry", "fridge", "freezer")
 # form value -> sign of the stored quantity
 KINDS = {"in": 1, "consume": -1, "discard": -1}
 # redirects carry a code, never text, so a link cannot put words on the page
@@ -30,6 +33,8 @@ ERRORS = {
     "duplicate": "That product already exists.",
     "long": f"Product names can be at most {NAME_MAX} characters.",
     "precision": "Quantities can have at most 3 decimal places.",
+    "location_long": f"Location names can be at most {LOCATION_MAX} characters.",
+    "location_taken": "There is already a location with that name.",
 }
 
 
@@ -62,14 +67,15 @@ def _page(request: Request, name: str, error: str | None, **context):
 
 def _locations(conn) -> list[dict]:
     return conn.execute(
-        "SELECT location_id, name FROM pantry.location ORDER BY location_id"
+        "SELECT location_id, name, kind FROM pantry.location ORDER BY location_id"
     ).fetchall()
 
 
 @app.exception_handler(RequestValidationError)
 def invalid_form(request: Request, exc: RequestValidationError):
     """A missing or unreadable field gets the form's own error, not 422 JSON."""
-    return _back("/" if request.url.path == "/stock" else request.url.path, "input")
+    page = "/" + request.url.path.split("/")[1]
+    return _back("/" if page == "/stock" else page, "input")
 
 
 @app.get("/health")
@@ -204,3 +210,68 @@ def add_product(
     except (psycopg.errors.ForeignKeyViolation, psycopg.DataError):
         return _back("/products", "input")
     return _back("/products")
+
+
+def _location_name(name: str) -> str:
+    # invisible format characters (zero-width space and the like) would let two
+    # names that look the same both pass the unique index
+    visible = "".join(c for c in name if unicodedata.category(c) != "Cf")
+    return " ".join(visible.split())
+
+
+def _location_name_error(name: str) -> str | None:
+    if not name or "\x00" in name:
+        return "input"
+    return "location_long" if len(name) > LOCATION_MAX else None
+
+
+@app.get("/locations")
+def locations(request: Request, error: str | None = None):
+    with _connect(request) as conn:
+        rows = _locations(conn)
+    return _page(
+        request,
+        "locations.html",
+        error,
+        rows=rows,
+        kinds=LOCATION_KINDS,
+        name_max=LOCATION_MAX,
+    )
+
+
+@app.post("/locations")
+def add_location(
+    request: Request,
+    name: Annotated[str, Form()],
+    kind: Annotated[str, Form()],
+):
+    name = _location_name(name)
+    error = _location_name_error(name)
+    if error or kind not in LOCATION_KINDS:
+        return _back("/locations", error or "input")
+    try:
+        with _connect(request) as conn:
+            conn.execute(
+                "INSERT INTO pantry.location (name, kind) VALUES (%s, %s)",
+                [name, kind],
+            )
+    except psycopg.errors.UniqueViolation:
+        return _back("/locations", "location_taken")
+    return _back("/locations")
+
+
+# only the name changes: a different kind would change shelf lives under the stock
+@app.post("/locations/{location_id}")
+def rename_location(request: Request, location_id: int, name: Annotated[str, Form()]):
+    name = _location_name(name)
+    if error := _location_name_error(name):
+        return _back("/locations", error)
+    try:
+        with _connect(request) as conn:
+            updated = conn.execute(
+                "UPDATE pantry.location SET name = %s WHERE location_id = %s",
+                [name, location_id],
+            ).rowcount
+    except psycopg.errors.UniqueViolation:
+        return _back("/locations", "location_taken")
+    return _back("/locations", None if updated else "input")

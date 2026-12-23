@@ -13,7 +13,7 @@
           crossorigin="anonymous" defer></script>
 </head>
 <body hx-boost="true">
-  <nav><a href="/">Stock</a> <a href="/products">Products</a></nav>
+  <nav><a href="/">Stock</a> <a href="/products">Products</a> <a href="/locations">Locations</a></nav>
   <main>
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     {% block content %}{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Locations</h1>
+{% for row in rows %}
+<form method="post" action="/locations/{{ row.location_id }}" hx-disabled-elt="find button">
+  <label>Name of this {{ row.kind }}
+    <input name="name" value="{{ row.name }}" maxlength="{{ name_max }}" required>
+  </label>
+  <button>Rename</button>
+</form>
+{% endfor %}
+
+<h2>New location</h2>
+<form method="post" action="/locations" hx-disabled-elt="find button">
+  <label>Name <input name="name" maxlength="{{ name_max }}" required></label>
+  <label>Kind
+    <select name="kind">{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select>
+  </label>
+  <button>Add location</button>
+</form>
+{% endblock %}

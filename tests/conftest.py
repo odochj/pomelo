@@ -76,9 +76,11 @@ def empty_url(database_url):
 
 @pytest.fixture
 def app_url(empty_url):
-    """Migrated by, and connecting as, home_api."""
+    """Migrated by, and connecting as, home_api. The seeded products are removed."""
     url = as_role(empty_url, "home_api")
     migrate(url)
+    with psycopg.connect(url) as conn:
+        conn.execute("DELETE FROM pantry.product")
     return url
 
 

@@ -137,3 +137,47 @@ def test_concurrent_removals_cannot_overdraw(client, db, app_url, empty_url):
 
     assert sorted(errors, key=str) == [None, "stock"]
     assert held(db) == []
+
+
+def location_names(db):
+    rows = db.execute("SELECT name FROM pantry.location ORDER BY location_id")
+    return [name for (name,) in rows]
+
+
+def test_add_and_rename_a_second_freezer(client, db):
+    client.post("/locations", data={"name": " Garage  freezer ", "kind": "freezer"})
+    client.post("/locations/3", data={"name": "Kitchen freezer"})
+
+    assert location_names(db)[2:] == ["Kitchen freezer", "Garage freezer"]
+    assert "Garage freezer" in client.get("/").text + client.get("/locations").text
+
+
+@pytest.mark.parametrize(
+    "path,data,code",
+    [
+        ("/locations", {"name": "FRIDGE", "kind": "fridge"}, "location_taken"),
+        ("/locations", {"name": "  ", "kind": "fridge"}, "input"),
+        ("/locations", {"name": "Shed", "kind": "shed"}, "input"),
+        ("/locations", {"name": "x" * 101, "kind": "fridge"}, "location_long"),
+        # zero-width space, joiner and byte order mark
+        ("/locations", {"name": "Fri\u200bdge", "kind": "fridge"}, "location_taken"),
+        (
+            "/locations",
+            {"name": "\ufeffFridge\u200d", "kind": "fridge"},
+            "location_taken",
+        ),
+        ("/locations", {"name": "\u200b", "kind": "fridge"}, "input"),
+        ("/locations/1", {"name": "Fri\u200bdge"}, "location_taken"),
+        ("/locations/1", {"name": "fridge"}, "location_taken"),
+        ("/locations/1", {"name": "x" * 101}, "location_long"),
+        ("/locations/1", {}, "input"),
+        ("/locations/99", {"name": "Shed"}, "input"),
+        ("/locations/abc", {"name": "Shed"}, "input"),
+    ],
+)
+def test_bad_locations_are_refused(client, db, path, data, code):
+    page = client.post(path, data=data)
+
+    assert page.url.path == "/locations"
+    assert page.url.params["error"] == code
+    assert location_names(db) == ["Pantry", "Fridge", "Freezer"]
