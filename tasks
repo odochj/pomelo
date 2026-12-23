@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+
+set -e  # Exit on error
+set -u  # Error on unset variables
+
+COMMAND=${1:-}
+shift || true  # remove command from args
+
+case "$COMMAND" in
+    init)
+        echo "⚙️  Initializing development environment..."
+        # creates .venv if needed and installs runtime and dev dependencies
+        uv sync
+        ;;
+
+    run-api)
+        uv run uvicorn home_api.app:app --reload
+        ;;
+
+    test)
+        uv run pytest "$@"
+        ;;
+    *)
+        echo "❌ Unknown command: $COMMAND"
+        echo "Usage: ./tasks [init|run-api|test]"
+        exit 1
+        ;;
+esac

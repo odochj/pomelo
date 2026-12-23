@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Products</h1>
+<table>
+  <tr><th>Product</th><th>Usual place</th><th>In stock</th></tr>
+  {% for row in rows %}
+  <tr><td>{{ row.name }}</td><td>{{ row.location }}</td>
+      <td>{{ "{:f}".format(row.quantity.normalize()) }} {{ row.unit }}</td></tr>
+  {% else %}
+  <tr><td colspan="3">No products yet.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>New product</h2>
+<form method="post" action="/products" hx-disabled-elt="find button">
+  <label>Name <input name="name" maxlength="{{ name_max }}" required></label>
+  <label>Counted in
+    <select name="unit">{% for u in units %}<option>{{ u }}</option>{% endfor %}</select>
+  </label>
+  <label>Usual place
+    <select name="default_location_id">
+      {% for l in locations %}<option value="{{ l.location_id }}">{{ l.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <button>Add product</button>
+</form>
+{% endblock %}

@@ -1,0 +1,9 @@
+**/.env
+**/.env.*
+**/.venv
+.git
+**/__pycache__
+**/*_cache
+**/.DS_Store
+.vscode/
+tests/
