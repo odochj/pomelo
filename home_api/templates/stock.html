@@ -2,12 +2,13 @@
 {% block content %}
 <h1>Stock on hand</h1>
 <table>
-  <tr><th>Product</th><th>Location</th><th>Quantity</th></tr>
+  <tr><th>Product</th><th>Location</th><th>Quantity</th><th>Use by</th></tr>
   {% for row in rows %}
   <tr><td>{{ row.product }}</td><td>{{ row.location }}</td>
-      <td>{{ "{:f}".format(row.quantity.normalize()) }} {{ row.unit }}</td></tr>
+      <td>{{ "{:f}".format(row.quantity.normalize()) }} {{ row.unit }}</td>
+      <td>{% if row.best_before %}{{ row.best_before }} ({{ provenance[row.date_provenance] }}){% if row.undated %}, and some undated{% endif %}{% else %}no date{% endif %}</td></tr>
   {% else %}
-  <tr><td colspan="3">Nothing in stock.</td></tr>
+  <tr><td colspan="4">Nothing in stock.</td></tr>
   {% endfor %}
 </table>
 
@@ -15,8 +16,9 @@
 {% if products %}
 <form method="post" action="/stock" hx-disabled-elt="find button">
   <label>Product
-    <select name="product_id" required>
-      {% for p in products %}<option value="{{ p.product_id }}">{{ p.name }} ({{ p.unit }})</option>{% endfor %}
+    <select name="product_id" required
+            onchange="this.form.box_for.value = this.value; this.form.bought_frozen.checked = 'frozen' in this.selectedOptions[0].dataset">
+      {% for p in products %}<option value="{{ p.product_id }}"{% if p.sold_frozen %} data-frozen{% endif %}>{{ p.name }} ({{ p.unit }})</option>{% endfor %}
     </select>
   </label>
   <label>Action
@@ -24,6 +26,7 @@
       <option value="in">Add</option>
       <option value="consume">Used</option>
       <option value="discard">Thrown away</option>
+      <option value="move">Moved</option>
     </select>
   </label>
   <label>Quantity <input name="quantity" type="number" min="0.001" step="0.001" required></label>
@@ -33,6 +36,16 @@
       {% for l in locations %}<option value="{{ l.location_id }}">{{ l.name }}</option>{% endfor %}
     </select>
   </label>
+  <label>Moved to (when moving)
+    <select name="to_location_id">
+      <option value="">-</option>
+      {% for l in locations %}<option value="{{ l.location_id }}">{{ l.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Use-by date, if printed (when adding) <input name="best_before" type="date"></label>
+  <label><input name="bought_frozen" type="checkbox" value="true"{% if products[0].sold_frozen %} checked{% endif %}>
+    Bought frozen (when adding stock)</label>
+  <input type="hidden" name="box_for" value="{{ products[0].product_id }}">
   <button>Save</button>
 </form>
 {% else %}

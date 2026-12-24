@@ -41,10 +41,17 @@ def add_product(db, name="Oats", unit="g"):
 
 
 def move(db, product_id, kind, quantity, location_id=1):
+    lot = db.execute(
+        "INSERT INTO pantry.stock_lot"
+        " (product_id, location_id, stocked_on, date_provenance)"
+        " VALUES (%s, %s, current_date, 'none') RETURNING stock_lot_id",
+        [product_id, location_id],
+    ).fetchone()[0]
     db.execute(
-        "INSERT INTO pantry.stock_movement (product_id, location_id, kind, quantity)"
-        " VALUES (%s, %s, %s, %s)",
-        [product_id, location_id, kind, quantity],
+        "INSERT INTO pantry.stock_movement"
+        " (stock_lot_id, product_id, location_id, kind, quantity)"
+        " VALUES (%s, %s, %s, %s, %s)",
+        [lot, product_id, location_id, kind, quantity],
     )
 
 

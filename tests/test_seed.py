@@ -85,3 +85,12 @@ def test_seed_keeps_a_product_that_is_already_there(empty_url, monkeypatch, tmp_
             "SELECT name, unit FROM pantry.product WHERE lower(name) = 'milk'"
         ).fetchall()
     assert rows == [("MILK", "each")]
+
+
+def test_seeded_frozen_products_are_sold_frozen(empty_url):
+    migrate(as_role(empty_url, "home_api"))
+    with psycopg.connect(empty_url) as conn:
+        rows = conn.execute(
+            "SELECT name FROM pantry.product WHERE sold_frozen ORDER BY name"
+        ).fetchall()
+    assert rows == [("Frozen peas",), ("Vanilla ice cream",)]

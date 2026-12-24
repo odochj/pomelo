@@ -5,4 +5,5 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #8884; }
 label { display: block; margin-bottom: 0.75rem; }
 input, select, button { display: block; width: 100%; box-sizing: border-box; font: inherit; padding: 0.5rem; }
+input[type=checkbox] { display: inline; width: auto; }
 .error { border: 1px solid #c33; padding: 0.5rem; }

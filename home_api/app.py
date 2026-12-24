@@ -2,6 +2,7 @@
 
 import unicodedata
 from contextlib import asynccontextmanager
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated
@@ -14,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from psycopg.rows import dict_row
 
+from home_api import stock as lots
 from home_api.config import Settings
 from home_api.db import migrate
 
@@ -25,12 +27,24 @@ NAME_MAX = 200  # also a check on pantry.product
 LOCATION_MAX = 100  # also a check on pantry.location
 LOCATION_KINDS = ("pantry", "fridge", "freezer")
 # form value -> sign of the stored quantity
-KINDS = {"in": 1, "consume": -1, "discard": -1}
+KINDS = ("in", "consume", "discard", "move")
+PROVENANCE = {
+    "printed": "entered",
+    "default": "estimated",
+    "learned": "learned",
+    "none": "no date",
+}
+WARNINGS = {
+    "not_recommended": "Saved, but storing that there is not recommended.",
+    "thaw_pantry": "Saved, but frozen food should be thawed in the fridge.",
+}
 # redirects carry a code, never text, so a link cannot put words on the page
 ERRORS = {
     "input": "Check the form: a value is missing or not valid.",
     "stock": "There is not that much in that location.",
     "duplicate": "That product already exists.",
+    "gone": "That stock is no longer there.",
+    "needs_date": "Give it a date, or give the product a category.",
     "long": f"Product names can be at most {NAME_MAX} characters.",
     "precision": "Quantities can have at most 3 decimal places.",
     "location_long": f"Location names can be at most {LOCATION_MAX} characters.",
@@ -40,7 +54,9 @@ ERRORS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.url = Settings().POSTGRES_URL
+    settings = Settings()
+    app.state.url = settings.POSTGRES_URL
+    app.state.expiry_days = settings.EXPIRY_DAYS
     migrate(app.state.url)
     yield
 
@@ -55,13 +71,21 @@ def _connect(request: Request, timeout: int = 5) -> psycopg.Connection:
     )
 
 
-def _back(path: str, error: str | None = None) -> RedirectResponse:
+def _back(
+    path: str, error: str | None = None, warning: str | None = None
+) -> RedirectResponse:
     # 303 even for errors: HTMX does not swap in a 4xx response
-    return RedirectResponse(f"{path}?error={error}" if error else path, 303)
+    if error:
+        path = f"{path}?error={error}"
+    elif warning:
+        path = f"{path}?warning={warning}"
+    return RedirectResponse(path, 303)
 
 
 def _page(request: Request, name: str, error: str | None, **context):
     context["error"] = ERRORS.get(error)
+    context["warning"] = WARNINGS.get(request.query_params.get("warning"))
+    context["provenance"] = PROVENANCE
     return templates.TemplateResponse(request, name, context)
 
 
@@ -94,14 +118,25 @@ def health(request: Request):
 def stock(request: Request, error: str | None = None):
     with _connect(request) as conn:
         rows = conn.execute(
-            "SELECT p.name AS product, p.unit, l.name AS location, s.quantity"
+            "SELECT p.name AS product, p.unit, l.name AS location, s.quantity,"
+            "       d.best_before, d.date_provenance,"
+            "       EXISTS (SELECT 1 FROM pantry.lot_on_hand u"
+            "                WHERE (u.product_id, u.location_id)"
+            "                    = (s.product_id, s.location_id)"
+            "                  AND u.best_before IS NULL) AS undated"
             "  FROM pantry.stock_on_hand s"
             "  JOIN pantry.product p USING (product_id)"
             "  JOIN pantry.location l USING (location_id)"
+            "  LEFT JOIN LATERAL ("
+            "       SELECT best_before, date_provenance FROM pantry.lot_on_hand h"
+            "        WHERE (h.product_id, h.location_id)"
+            "            = (s.product_id, s.location_id)"
+            "        ORDER BY best_before NULLS LAST LIMIT 1) d ON true"
             " ORDER BY l.location_id, lower(p.name)"
         ).fetchall()
         products = conn.execute(
-            "SELECT product_id, name, unit FROM pantry.product ORDER BY lower(name)"
+            "SELECT product_id, name, unit, sold_frozen FROM pantry.product"
+            " ORDER BY lower(name)"
         ).fetchall()
         locations = _locations(conn)
     return _page(
@@ -114,6 +149,23 @@ def stock(request: Request, error: str | None = None):
     )
 
 
+def _date(text: str) -> date:
+    # bounded: a learned span of thousands of years would overflow date arithmetic
+    value = date.fromisoformat(text)
+    if not 2000 <= value.year <= 2100:
+        raise ValueError("date out of range")
+    return value
+
+
+def _locked_product(conn, product_id: int) -> dict | None:
+    # the lock stops two removals at once from both passing the stock check
+    return conn.execute(
+        "SELECT product_id, food_category, default_location_id, sold_frozen"
+        "  FROM pantry.product WHERE product_id = %s FOR UPDATE",
+        [product_id],
+    ).fetchone()
+
+
 @app.post("/stock")
 def add_movement(
     request: Request,
@@ -121,10 +173,17 @@ def add_movement(
     kind: Annotated[str, Form()],
     quantity: Annotated[str, Form()],
     location_id: Annotated[str, Form()] = "",
+    to_location_id: Annotated[str, Form()] = "",
+    best_before: Annotated[str, Form()] = "",
+    # the form pre-ticks this from the product; an unticked box sends nothing
+    bought_frozen: Annotated[bool, Form()] = False,
+    box_for: Annotated[str, Form()] = "",  # the product the box was drawn for
 ):
     try:
         amount = Decimal(quantity)
         location = int(location_id) if location_id else None
+        target = int(to_location_id) if to_location_id else None
+        entered = _date(best_before) if best_before else None
     except (InvalidOperation, ValueError):
         return _back("/", "input")
     # is_finite first: comparing NaN raises
@@ -134,40 +193,44 @@ def add_movement(
     if amount != amount.quantize(Decimal("0.001")):
         return _back("/", "precision")
 
+    warning = None
     with _connect(request) as conn:
-        # the lock stops two removals at once from both passing the stock check
-        product = conn.execute(
-            "SELECT default_location_id FROM pantry.product"
-            " WHERE product_id = %s FOR UPDATE",
-            [product_id],
-        ).fetchone()
+        product = _locked_product(conn, product_id)
         if product is None:
             return _back("/", "input")
         if location is None:  # not "or": 0 is a bad id, not a blank
             location = product["default_location_id"]
-        if location not in {row["location_id"] for row in _locations(conn)}:
+        places = {row["location_id"]: row for row in _locations(conn)}
+        if location not in places:
             return _back("/", "input")
-        if KINDS[kind] < 0:
-            held = conn.execute(
-                "SELECT quantity FROM pantry.stock_on_hand"
-                " WHERE product_id = %s AND location_id = %s",
-                [product_id, location],
-            ).fetchone()
-            if held is None or held["quantity"] < amount:
+        if kind == "in":
+            # a box drawn for another product says nothing about this one
+            ticked = bought_frozen if box_for == str(product_id) else None
+            warning = lots.stock_in(
+                conn, product, places[location], amount, entered, ticked
+            )
+        else:
+            if kind == "move" and (target not in places or target == location):
+                return _back("/", "input")
+            taken = lots.take(conn, product_id, location, amount)
+            if taken is None:
                 return _back("/", "stock")
-        conn.execute(
-            "INSERT INTO pantry.stock_movement"
-            " (product_id, location_id, kind, quantity) VALUES (%s, %s, %s, %s)",
-            [product_id, location, kind, amount * KINDS[kind]],
-        )
-    return _back("/")
+            if kind == "move":
+                warning = lots.move(
+                    conn, product, places[location], places[target], taken
+                )
+            else:
+                for lot, part in taken:
+                    lots.record(conn, lot, kind, -part)
+    return _back("/", warning=warning)
 
 
 @app.get("/products")
 def products(request: Request, error: str | None = None):
     with _connect(request) as conn:
         rows = conn.execute(
-            "SELECT p.name, p.unit, l.name AS location,"
+            "SELECT p.product_id, p.name, p.unit, p.food_category, p.sold_frozen,"
+            "       l.name AS location,"
             "       coalesce(sum(s.quantity), 0) AS quantity"
             "  FROM pantry.product p"
             "  JOIN pantry.location l ON l.location_id = p.default_location_id"
@@ -175,6 +238,7 @@ def products(request: Request, error: str | None = None):
             " GROUP BY p.product_id, l.name ORDER BY lower(p.name)"
         ).fetchall()
         locations = _locations(conn)
+        categories = _categories(conn)
     return _page(
         request,
         "products.html",
@@ -182,6 +246,7 @@ def products(request: Request, error: str | None = None):
         rows=rows,
         locations=locations,
         units=UNITS,
+        categories=categories,
         name_max=NAME_MAX,
     )
 
@@ -192,18 +257,23 @@ def add_product(
     name: Annotated[str, Form()],
     unit: Annotated[str, Form()],
     default_location_id: Annotated[int, Form()],
+    food_category: Annotated[str, Form()] = "",
+    sold_frozen: Annotated[bool, Form()] = False,
 ):
-    name = " ".join(name.split())
+    name = _clean(name)
     if not name or "\x00" in name or unit not in UNITS:
         return _back("/products", "input")
     if len(name) > NAME_MAX:
         return _back("/products", "long")
     try:
         with _connect(request) as conn:
+            if food_category and food_category not in _categories(conn):
+                return _back("/products", "input")
             conn.execute(
-                "INSERT INTO pantry.product (name, unit, default_location_id)"
-                " VALUES (%s, %s, %s)",
-                [name, unit, default_location_id],
+                "INSERT INTO pantry.product"
+                " (name, unit, default_location_id, food_category, sold_frozen)"
+                " VALUES (%s, %s, %s, %s, %s)",
+                [name, unit, default_location_id, food_category or None, sold_frozen],
             )
     except psycopg.errors.UniqueViolation:
         return _back("/products", "duplicate")
@@ -212,7 +282,96 @@ def add_product(
     return _back("/products")
 
 
-def _location_name(name: str) -> str:
+@app.post("/products/{product_id}/category")
+def set_category(
+    request: Request,
+    product_id: int,
+    food_category: Annotated[str, Form()] = "",
+    sold_frozen: Annotated[bool, Form()] = False,
+):
+    with _connect(request) as conn:
+        product = _locked_product(conn, product_id)
+        if product is None or (
+            food_category and food_category not in _categories(conn)
+        ):
+            return _back("/products", "input")
+        previous = product["food_category"]
+        product["food_category"] = food_category or None
+        conn.execute(
+            "UPDATE pantry.product SET food_category = %s, sold_frozen = %s"
+            " WHERE product_id = %s",
+            [product["food_category"], sold_frozen, product_id],
+        )
+        lots.redate(conn, product, previous)
+    return _back("/products")
+
+
+def _locked_lot(conn, lot_id: int) -> tuple[dict, dict] | None:
+    """A lot still in stock and its product, with the product row locked."""
+    found = conn.execute(
+        "SELECT product_id FROM pantry.stock_lot WHERE stock_lot_id = %s", [lot_id]
+    ).fetchone()
+    if found is None:
+        return None
+    product = _locked_product(conn, found["product_id"])
+    lot = conn.execute(
+        "SELECT s.*, l.kind FROM pantry.lot_on_hand s"
+        "  JOIN pantry.location l USING (location_id) WHERE stock_lot_id = %s",
+        [lot_id],
+    ).fetchone()
+    return (lot, product) if lot else None
+
+
+@app.get("/review")
+def review(request: Request, error: str | None = None):
+    with _connect(request) as conn:
+        rows = lots.review_queue(conn, request.app.state.expiry_days)
+    return _page(request, "review.html", error, rows=rows)
+
+
+@app.post("/review/{lot_id}/confirm")
+def confirm_lot(request: Request, lot_id: int):
+    with _connect(request) as conn:
+        if (found := _locked_lot(conn, lot_id)) is None:
+            return _back("/review", "gone")
+        lot, product = found
+        if not lots.confirm(conn, product, lot):
+            return _back("/review", "needs_date")
+    return _back("/review")
+
+
+@app.post("/review/{lot_id}/date")
+def correct_date(request: Request, lot_id: int, best_before: Annotated[str, Form()]):
+    try:
+        entered = _date(best_before)
+    except ValueError:
+        return _back("/review", "input")
+    with _connect(request) as conn:
+        if (found := _locked_lot(conn, lot_id)) is None:
+            return _back("/review", "gone")
+        lot, _ = found
+        lots.correct(conn, lot, entered)
+    return _back("/review")
+
+
+@app.post("/review/{lot_id}/discard")
+def discard_lot(request: Request, lot_id: int):
+    with _connect(request) as conn:
+        if (found := _locked_lot(conn, lot_id)) is None:
+            return _back("/review", "gone")
+        lot, _ = found
+        lots.record(conn, lot, "discard", -lot["quantity"])
+    return _back("/review")
+
+
+def _categories(conn) -> list[str]:
+    rows = conn.execute(
+        "SELECT DISTINCT food_category FROM pantry.shelf_life ORDER BY 1"
+    ).fetchall()
+    return [row["food_category"] for row in rows]
+
+
+def _clean(name: str) -> str:
     # invisible format characters (zero-width space and the like) would let two
     # names that look the same both pass the unique index
     visible = "".join(c for c in name if unicodedata.category(c) != "Cf")
@@ -245,7 +404,7 @@ def add_location(
     name: Annotated[str, Form()],
     kind: Annotated[str, Form()],
 ):
-    name = _location_name(name)
+    name = _clean(name)
     error = _location_name_error(name)
     if error or kind not in LOCATION_KINDS:
         return _back("/locations", error or "input")
@@ -263,7 +422,7 @@ def add_location(
 # only the name changes: a different kind would change shelf lives under the stock
 @app.post("/locations/{location_id}")
 def rename_location(request: Request, location_id: int, name: Annotated[str, Form()]):
-    name = _location_name(name)
+    name = _clean(name)
     if error := _location_name_error(name):
         return _back("/locations", error)
     try:

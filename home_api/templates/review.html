@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>To check</h1>
+{% for row in rows %}
+<section>
+  <h2>{{ row.product }}, {{ "{:f}".format(row.quantity.normalize()) }} {{ row.unit }}</h2>
+  <p>{{ row.location }}.
+    {% if row.best_before %}{{ row.best_before }} ({{ provenance[row.date_provenance] }}).{% endif %}
+    <strong>{{ row.reasons | join(", ") }}</strong></p>
+  {% if row.confirmable %}
+  <form method="post" action="/review/{{ row.stock_lot_id }}/confirm"><button>Confirm</button></form>
+  {% endif %}
+  <form method="post" action="/review/{{ row.stock_lot_id }}/date">
+    <label>Correct date <input name="best_before" type="date" required></label>
+    <button>Save date</button>
+  </form>
+  <form method="post" action="/review/{{ row.stock_lot_id }}/discard"><button>Thrown away</button></form>
+</section>
+{% else %}
+<p>Nothing to check.</p>
+{% endfor %}
+{% endblock %}

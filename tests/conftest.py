@@ -1,4 +1,4 @@
-"""Every test session gets its own database, set up as nas-infra's init SQL does.
+"""Every test session gets its own database, set up as homelab's init SQL does.
 
 Roles are cluster-wide, so the ones missing are created here and dropped afterwards.
 TEST_DATABASE_URL must be a superuser's.

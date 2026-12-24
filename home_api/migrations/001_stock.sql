@@ -1,5 +1,5 @@
 -- Slice 1: products, locations and manual stock movements (code SPEC 5.7).
--- The roles named below must already exist (nas-infra's init SQL).
+-- The roles named below must already exist (homelab's init SQL).
 -- Every new table or view needs its own SELECT grant to ingestor.
 
 -- a table, not an enum, so there can be more than one freezer

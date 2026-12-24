@@ -2,12 +2,19 @@
 {% block content %}
 <h1>Products</h1>
 <table>
-  <tr><th>Product</th><th>Usual place</th><th>In stock</th></tr>
+  <tr><th>Product</th><th>Usual place</th><th>In stock</th><th>Category</th></tr>
   {% for row in rows %}
   <tr><td>{{ row.name }}</td><td>{{ row.location }}</td>
-      <td>{{ "{:f}".format(row.quantity.normalize()) }} {{ row.unit }}</td></tr>
+      <td>{{ "{:f}".format(row.quantity.normalize()) }} {{ row.unit }}</td>
+      <td><form method="post" action="/products/{{ row.product_id }}/category">
+        <select name="food_category" aria-label="Category of {{ row.name }}">
+          <option value="">none</option>
+          {% for c in categories %}<option value="{{ c }}"{% if c == row.food_category %} selected{% endif %}>{{ c | replace("_", " ") }}</option>{% endfor %}
+        </select>
+        <label><input name="sold_frozen" type="checkbox" value="true"{% if row.sold_frozen %} checked{% endif %}> sold frozen</label>
+        <button>Set</button></form></td></tr>
   {% else %}
-  <tr><td colspan="3">No products yet.</td></tr>
+  <tr><td colspan="4">No products yet.</td></tr>
   {% endfor %}
 </table>
 
@@ -22,6 +29,13 @@
       {% for l in locations %}<option value="{{ l.location_id }}">{{ l.name }}</option>{% endfor %}
     </select>
   </label>
+  <label>Category (sets the estimated dates)
+    <select name="food_category">
+      <option value="">none</option>
+      {% for c in categories %}<option value="{{ c }}">{{ c | replace("_", " ") }}</option>{% endfor %}
+    </select>
+  </label>
+  <label><input name="sold_frozen" type="checkbox" value="true"> Sold frozen</label>
   <button>Add product</button>
 </form>
 {% endblock %}
