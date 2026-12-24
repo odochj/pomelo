@@ -15,9 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from psycopg.rows import dict_row
 
-from home_api import stock as lots
-from home_api.config import Settings
-from home_api.db import migrate
+from pomelo import stock as lots
+from pomelo.config import Settings
+from pomelo.db import migrate
 
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
@@ -61,7 +61,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Home API", lifespan=lifespan)
+app = FastAPI(title="Pomelo", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
 

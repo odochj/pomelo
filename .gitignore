@@ -5,3 +5,21 @@ __pycache__
 .DS_Store
 .vscode/
 .hypothesis/
+# personal data: exports, scans, photos, mail, database files
+.env.*
+*.env
+!.env.example
+data/
+exports/
+*.csv
+*.dump
+*.db
+*.duckdb
+*.sqlite*
+*.pdf
+*.eml
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.xlsx

@@ -13,7 +13,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-cache
 
-COPY home_api ./home_api
+COPY pomelo ./pomelo
 
 RUN useradd --system --uid 10001 --no-create-home app
 USER app
@@ -24,4 +24,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=8)"]
 
-CMD ["uvicorn", "home_api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "pomelo.app:app", "--host", "0.0.0.0", "--port", "8000"]

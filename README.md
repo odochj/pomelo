@@ -1,4 +1,6 @@
-# home-api
+# pomelo
+
+Formerly home-api.
 
 The household pantry: what is in the pantry, fridge and freezer. FastAPI, server-rendered
 pages with HTMX, installable as a PWA. Data is in Postgres schema `pantry`.
@@ -6,7 +8,7 @@ pages with HTMX, installable as a PWA. Data is in Postgres schema `pantry`.
 So far: products, locations, stock on hand, and adding and removing stock by hand.
 Each lot of stock gets a use-by date: the one you enter, or an estimate from
 `pantry.shelf_life` for its category and kind of place. The Review screen lists what
-needs checking or is near its date (`EXPIRY_DAYS`, default 3). That queue is computed
+needs checking or is near its date (`POMELO_EXPIRY_DAYS`, default 3). That queue is computed
 from the lots: the spec's `core.review_item` table has no DDL yet.
 
 **Recipes are written by people, never by AI.** This repo has no LLM client, and its
@@ -18,8 +20,16 @@ migrations create no recipe tables (see below).
     cp .env.example .env
     ./tasks run-api      # http://localhost:8000
 
-The app applies `home_api/migrations/` at start-up. It has no login of its own yet, so
+The app applies `pomelo/migrations/` at start-up. It has no login of its own yet, so
 do not expose it beyond a trusted network.
+
+Settings, from the environment or `.env`: `POMELO_POSTGRES_URL` (required) and
+`POMELO_EXPIRY_DAYS`.
+
+### Deploy
+
+The image is `ghcr.io/odochj/pomelo`, listening on port 8000. homelab serves it at
+`pomelo.home.<domain>`.
 
 ### Database
 
@@ -29,11 +39,11 @@ run this once as a superuser:
     createdb home
     psql -d home <<'SQL'
     CREATE ROLE pantry_owner NOLOGIN;
-    CREATE ROLE home_api LOGIN;
+    CREATE ROLE pomelo LOGIN;
     CREATE ROLE pantry_recipe_writer LOGIN;
     CREATE ROLE ingestor LOGIN;
     CREATE SCHEMA pantry AUTHORIZATION pantry_owner;
-    GRANT USAGE, CREATE ON SCHEMA pantry TO home_api;
+    GRANT USAGE, CREATE ON SCHEMA pantry TO pomelo;
     GRANT USAGE ON SCHEMA pantry TO pantry_recipe_writer, ingestor;
     SQL
 
@@ -46,16 +56,20 @@ The recipe tables come from code-mgr's `pantry-recipes.sql` (on the NAS, homelab
     ./tasks test
     uv run pre-commit run --all-files
 
-Needs a local Postgres 17 and a superuser (`TEST_DATABASE_URL`, default
+Needs a local Postgres 17 and a superuser (`POMELO_TEST_DATABASE_URL`, default
 `postgresql://localhost:5432/postgres`). Each session creates a database and any missing
 roles, and drops them afterwards. The test that applies the recipe DDL reads it from
-`../managers/code/sql/` (or `PANTRY_RECIPES_SQL`) and is skipped if it is not there.
+`../managers/code/sql/` (or `POMELO_RECIPES_SQL`) and is skipped if it is not there.
+
+The roles the tests make carry a comment saying so. Any marked role that no database
+depends on is dropped by the next run, even one you have since given a password. Roles
+without the comment are never dropped.
 
 To install the hook: `uv run pre-commit install`.
 
 ## Expiry rules
 
-One decision table, in `home_api/rules.py`; the first matching row wins. A test
+One decision table, in `pomelo/rules.py`; the first matching row wins. A test
 keeps this copy identical to it. `-` means either.
 
 - **Thaw** is a move out of a freezer; **move** is any other move.
@@ -64,7 +78,7 @@ keeps this copy identical to it. `-` means either.
   For thawing, and bought frozen food put outside a freezer, it is the thawed
   figure: `thawed_days`, or the row's ordinary days.
 - **Queued** says whether a lot is listed for a person to act on. Every dated lot is
-  also listed within `EXPIRY_DAYS` of its date, or past it ("by date only").
+  also listed within `POMELO_EXPIRY_DAYS` of its date, or past it ("by date only").
   "Never frozen" means not in a freezer and not thawed.
 - Using or discarding stock changes quantities, never dates.
 

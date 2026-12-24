@@ -8,8 +8,8 @@ caller locks the product row first, so two writers cannot take the same stock.
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from home_api import rules
-from home_api.rules import MUST_CONFIRM, needs_date
+from pomelo import rules
+from pomelo.rules import MUST_CONFIRM, needs_date
 
 # the columns of a lot that describe its date
 DATE_KEYS = ("best_before", "date_provenance", "shelf_category", "shelf_kind")

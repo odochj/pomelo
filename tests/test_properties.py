@@ -9,8 +9,8 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from psycopg.rows import dict_row
 
-from home_api import stock
-from home_api.rules import MUST_CONFIRM, needs_date
+from pomelo import stock
+from pomelo.rules import MUST_CONFIRM, needs_date
 
 # perishable, uncategorised and keeping food in about equal measure
 CATEGORIES = [None, None, "poultry", "fish", "hard_cheese", "hard_cheese", "milk"]

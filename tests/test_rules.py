@@ -2,7 +2,7 @@ from dataclasses import fields
 from itertools import product
 from pathlib import Path
 
-from home_api.rules import RULES, Facts, decide, render_table
+from pomelo.rules import RULES, Facts, decide, render_table
 
 README = Path(__file__).parents[1] / "README.md"
 

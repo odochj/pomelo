@@ -1,35 +1,48 @@
 """Every test session gets its own database, set up as homelab's init SQL does.
 
-Roles are cluster-wide, so the ones missing are created here and dropped afterwards.
-TEST_DATABASE_URL must be a superuser's.
+Roles are cluster-wide, so the ones missing are created here, marked as ours and
+dropped afterwards. A run that was killed leaves them for the next one to drop.
+POMELO_TEST_DATABASE_URL must be a superuser's.
 """
 
 import os
 import re
+import signal
 import uuid
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
-from home_api.app import app
-from home_api.db import migrate
+from pomelo.app import app
+from pomelo.db import migrate
 
-ADMIN_URL = os.environ.get("TEST_DATABASE_URL", "postgresql://localhost:5432/postgres")
+ADMIN_URL = os.environ.get(
+    "POMELO_TEST_DATABASE_URL", "postgresql://localhost:5432/postgres"
+)
 
 ROLES = {
     "pantry_owner": "NOLOGIN",
-    "home_api": "LOGIN",
+    "pomelo": "LOGIN",
     "pantry_recipe_writer": "LOGIN",
     "ingestor": "LOGIN",
 }
+
+# Advisory locks belong to one database, and template1 cannot be copied while
+# connected to: the setup always works from `postgres`, whatever the URL names
+MAINTENANCE_URL = make_conninfo(ADMIN_URL, dbname="postgres")
+
+TEST_ROLE = "created by the pomelo tests"
+# one session at a time, so none drops what another is still using
+LOCK = "SELECT pg_advisory_lock(hashtext('pomelo.tests'))"
 
 # the schema part of the init SQL
 PANTRY_SCHEMA = """
 DROP SCHEMA IF EXISTS pantry CASCADE;
 CREATE SCHEMA pantry AUTHORIZATION pantry_owner;
-GRANT USAGE, CREATE ON SCHEMA pantry TO home_api;
+GRANT USAGE, CREATE ON SCHEMA pantry TO pomelo;
 GRANT USAGE ON SCHEMA pantry TO pantry_recipe_writer, ingestor;
 """
 
@@ -40,30 +53,70 @@ def as_role(url: str, role: str) -> str:
     return f"{url}{joiner}options=-c%20role%3D{role}"
 
 
+def pytest_configure():
+    # let `kill` unwind the fixtures, as Ctrl-C does
+    def interrupt(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupt)
+
+
+def create_test_role(admin, role: str, login: str) -> None:
+    if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", [role]).fetchone():
+        return
+    name = sql.Identifier(role)
+    with admin.transaction():  # never a role without its mark
+        admin.execute(sql.SQL("CREATE ROLE {} {}").format(name, sql.SQL(login)))
+        admin.execute(sql.SQL("COMMENT ON ROLE {} IS {}").format(name, TEST_ROLE))
+
+
+def drop_test_roles(admin, roles) -> None:
+    """Drop those of `roles` that the tests made and nothing depends on. A role
+    made by hand has no mark, so it stays."""
+    marked = admin.execute(
+        "SELECT rolname FROM pg_roles WHERE rolname = ANY(%s)"
+        " AND shobj_description(oid, 'pg_authid') = %s",
+        [list(roles), TEST_ROLE],
+    ).fetchall()
+    for (role,) in marked:
+        try:
+            admin.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+        except psycopg.errors.DependentObjectsStillExist:
+            pass  # some database still uses it
+
+
+def drop_stale_databases(admin) -> None:
+    """Test databases left by a killed run. The caller holds LOCK, so no run owns
+    them; one with a connection open is left alone."""
+    stale = admin.execute(
+        "SELECT datname FROM pg_database WHERE datname ~ '^pomelo_test_[0-9a-f]{12}$'"
+    ).fetchall()
+    for (name,) in stale:
+        try:
+            admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
+        except psycopg.errors.ObjectInUse:
+            pass
+
+
 @pytest.fixture(scope="session")
 def database_url():
-    name = f"home_api_test_{uuid.uuid4().hex[:12]}"
+    name = f"pomelo_test_{uuid.uuid4().hex[:12]}"
     server, query = re.match(r"(postgresql://[^/?]*)[^?]*(.*)", ADMIN_URL).groups()
     database = sql.Identifier(name)
-    created = []
-    with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
-        # one session at a time, so none drops a role another is still using
-        admin.execute("SELECT pg_advisory_lock(hashtext('home_api.tests'))")
+    with psycopg.connect(MAINTENANCE_URL, autocommit=True) as admin:
+        admin.execute(LOCK)
+        drop_stale_databases(admin)
+        drop_test_roles(admin, ROLES)
         try:
             for role, login in ROLES.items():
-                if not admin.execute(
-                    "SELECT 1 FROM pg_roles WHERE rolname = %s", [role]
-                ).fetchone():
-                    admin.execute(f"CREATE ROLE {role} {login}")
-                    created.append(role)
+                create_test_role(admin, role, login)
             admin.execute(sql.SQL("CREATE DATABASE {}").format(database))
             yield f"{server}/{name}{query}"
         finally:
             admin.execute(
                 sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(database)
             )
-            for role in reversed(created):
-                admin.execute(f"DROP ROLE {role}")
+            drop_test_roles(admin, ROLES)
 
 
 @pytest.fixture
@@ -76,8 +129,8 @@ def empty_url(database_url):
 
 @pytest.fixture
 def app_url(empty_url):
-    """Migrated by, and connecting as, home_api. The seeded products are removed."""
-    url = as_role(empty_url, "home_api")
+    """Migrated by, and connecting as, pomelo. The seeded products are removed."""
+    url = as_role(empty_url, "pomelo")
     migrate(url)
     with psycopg.connect(url) as conn:
         conn.execute("DELETE FROM pantry.product")
@@ -86,7 +139,7 @@ def app_url(empty_url):
 
 @pytest.fixture
 def client(app_url, monkeypatch):
-    monkeypatch.setenv("POSTGRES_URL", app_url)
+    monkeypatch.setenv("POMELO_POSTGRES_URL", app_url)
     with TestClient(app) as test_client:
         yield test_client
 

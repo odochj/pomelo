@@ -10,13 +10,13 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from home_api import db as home_db
-from home_api.db import MIGRATIONS, migrate
+from pomelo import db as pomelo_db
+from pomelo.db import MIGRATIONS, migrate
 from tests.conftest import as_role
 
 RECIPE_SQL = Path(
     os.environ.get(
-        "PANTRY_RECIPES_SQL",
+        "POMELO_RECIPES_SQL",
         Path(__file__).parents[2] / "managers/code/sql/pantry-recipes.sql",
     )
 )
@@ -56,7 +56,7 @@ def move(db, product_id, kind, quantity, location_id=1):
 
 
 def test_migrations_are_idempotent(empty_url):
-    url = as_role(empty_url, "home_api")
+    url = as_role(empty_url, "pomelo")
     assert migrate(url) == sorted(p.name for p in MIGRATIONS.glob("*.sql"))
     assert migrate(url) == []
     with psycopg.connect(url) as conn:
@@ -65,8 +65,8 @@ def test_migrations_are_idempotent(empty_url):
 
 
 def test_concurrent_migrations_apply_each_file_once(empty_url, monkeypatch, tmp_path):
-    url = as_role(empty_url, "home_api")
-    monkeypatch.setattr(home_db, "MIGRATIONS", tmp_path)
+    url = as_role(empty_url, "pomelo")
+    monkeypatch.setattr(pomelo_db, "MIGRATIONS", tmp_path)
     migrate(url)  # the tracking table exists, as on an upgrade
     # slow enough that the two runs overlap; applying it twice raises
     (tmp_path / "001_slow.sql").write_text(
@@ -82,7 +82,7 @@ def test_concurrent_migrations_apply_each_file_once(empty_url, monkeypatch, tmp_
 def test_missing_schema_is_created(empty_url):
     with psycopg.connect(empty_url, autocommit=True) as conn:
         conn.execute("DROP SCHEMA pantry CASCADE")
-    migrate(empty_url)  # as the superuser: home_api may not create schemas
+    migrate(empty_url)  # as the superuser: pomelo may not create schemas
     with psycopg.connect(empty_url) as conn:
         assert conn.execute("SELECT to_regclass('pantry.product')").fetchone()[0]
 
@@ -174,7 +174,7 @@ def test_recipe_ddl_applies_on_top_of_the_migrations(app_url, empty_url):
 
     with psycopg.connect(as_role(empty_url, "pantry_recipe_writer")) as conn:
         conn.execute(insert, [title])
-    for role in ("home_api", "ingestor"):
+    for role in ("pomelo", "ingestor"):
         with psycopg.connect(as_role(empty_url, role)) as conn:
             assert conn.execute("SELECT title FROM pantry.recipe").fetchall()
         with psycopg.connect(as_role(empty_url, role)) as conn:

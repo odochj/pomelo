@@ -118,7 +118,7 @@ def test_concurrent_removals_cannot_overdraw(client, db, app_url, empty_url):
         " WHERE datname = current_database() AND wait_event_type = 'Lock'"
     )
 
-    # the superuser watches: home_api cannot see other sessions' waits here
+    # the superuser watches: pomelo cannot see other sessions' waits here
     with (
         ThreadPoolExecutor(2) as pool,
         psycopg.connect(empty_url, autocommit=True) as watcher,

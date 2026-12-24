@@ -3,8 +3,8 @@ import shutil
 import psycopg
 import pytest
 
-from home_api import db as home_db
-from home_api.db import MIGRATIONS, migrate
+from pomelo import db as pomelo_db
+from pomelo.db import MIGRATIONS, migrate
 from tests.conftest import as_role
 
 MEAT = {"poultry", "minced_meat", "meat_cuts", "sausages", "cooked_meat"}
@@ -22,7 +22,7 @@ BREAD_FRUIT_VEG = {
 
 
 def test_every_seeded_product_has_a_sourced_shelf_life_where_it_lives(empty_url):
-    migrate(as_role(empty_url, "home_api"))
+    migrate(as_role(empty_url, "pomelo"))
     with psycopg.connect(empty_url) as conn:
         total, covered = conn.execute(
             "SELECT count(*), count(s.days)"
@@ -37,7 +37,7 @@ def test_every_seeded_product_has_a_sourced_shelf_life_where_it_lives(empty_url)
 
 
 def test_safety_critical_shelf_lives(empty_url):
-    migrate(as_role(empty_url, "home_api"))
+    migrate(as_role(empty_url, "pomelo"))
     with psycopg.connect(empty_url) as conn:
         days = {
             (category, kind): n
@@ -60,7 +60,7 @@ def test_safety_critical_shelf_lives(empty_url):
     ],
 )
 def test_blank_food_category_is_refused(empty_url, statement):
-    url = as_role(empty_url, "home_api")
+    url = as_role(empty_url, "pomelo")
     migrate(url)
     with psycopg.connect(url) as conn:
         with pytest.raises(psycopg.errors.CheckViolation):
@@ -68,8 +68,8 @@ def test_blank_food_category_is_refused(empty_url, statement):
 
 
 def test_seed_keeps_a_product_that_is_already_there(empty_url, monkeypatch, tmp_path):
-    url = as_role(empty_url, "home_api")
-    monkeypatch.setattr(home_db, "MIGRATIONS", tmp_path)
+    url = as_role(empty_url, "pomelo")
+    monkeypatch.setattr(pomelo_db, "MIGRATIONS", tmp_path)
     shutil.copy(MIGRATIONS / "001_stock.sql", tmp_path)
     migrate(url)
     with psycopg.connect(url) as conn:
@@ -88,7 +88,7 @@ def test_seed_keeps_a_product_that_is_already_there(empty_url, monkeypatch, tmp_
 
 
 def test_seeded_frozen_products_are_sold_frozen(empty_url):
-    migrate(as_role(empty_url, "home_api"))
+    migrate(as_role(empty_url, "pomelo"))
     with psycopg.connect(empty_url) as conn:
         rows = conn.execute(
             "SELECT name FROM pantry.product WHERE sold_frozen ORDER BY name"

@@ -7,10 +7,10 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from home_api import db as home_db
-from home_api import stock as home_stock
-from home_api.db import MIGRATIONS, migrate
-from home_api.rules import MUST_CONFIRM
+from pomelo import db as pomelo_db
+from pomelo import stock as pomelo_stock
+from pomelo.db import MIGRATIONS, migrate
+from pomelo.rules import MUST_CONFIRM
 from tests.conftest import as_role
 
 PANTRY, FRIDGE, FREEZER = 1, 2, 3
@@ -276,8 +276,8 @@ def test_invisible_characters_are_stripped_from_product_names(client, db):
 
 
 def test_earlier_movements_get_an_undated_lot(empty_url, monkeypatch, tmp_path):
-    url = as_role(empty_url, "home_api")
-    monkeypatch.setattr(home_db, "MIGRATIONS", tmp_path)
+    url = as_role(empty_url, "pomelo")
+    monkeypatch.setattr(pomelo_db, "MIGRATIONS", tmp_path)
     for name in ("001_stock.sql", "002_shelf_life.sql"):
         shutil.copy(MIGRATIONS / name, tmp_path)
     migrate(url)
@@ -527,7 +527,7 @@ def test_stock_page_shows_that_an_undated_lot_exists(client, db, today):
 def test_dates_are_london_dates(app_url, instant, day):
     with psycopg.connect(app_url, row_factory=psycopg.rows.dict_row) as conn:
         conn.execute("SET TIME ZONE 'UTC'")
-        assert home_stock.today(conn, instant) == day
+        assert pomelo_stock.today(conn, instant) == day
 
 
 def test_nothing_is_learned_from_a_backfilled_lot(client, db, today):
@@ -623,7 +623,7 @@ def test_stock_in_without_a_form_goes_by_the_product(app_url, today, sold_frozen
             [FREEZER, sold_frozen],
         ).fetchone()
         place = {"location_id": FREEZER, "kind": "freezer"}
-        home_stock.stock_in(conn, item, place, 1, today + timedelta(200))
+        pomelo_stock.stock_in(conn, item, place, 1, today + timedelta(200))
         lot = conn.execute("SELECT best_before FROM pantry.stock_lot").fetchone()
 
     assert lot["best_before"] == today + timedelta(days)
@@ -878,3 +878,17 @@ def test_a_learned_span_does_not_apply_to_thawed_food(client, db, today):
     move(client, thing, FREEZER, FRIDGE)
 
     assert lots(db, today) == [(FRIDGE, 3, "default", 100)]
+
+
+def test_freezing_does_not_revive_a_removed_date_that_has_passed(client, db, today):
+    thing = product(client, db, "bread")
+    stock(client, thing)
+    db.execute(
+        "UPDATE pantry.stock_lot SET best_before = NULL, date_provenance = 'none',"
+        " removed_date = %s",
+        [today - timedelta(2)],
+    )
+
+    move(client, thing, FRIDGE, FREEZER)
+
+    assert [(at, days) for at, days, *_ in lots(db, today)] == [(FREEZER, -2)]

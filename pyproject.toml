@@ -1,5 +1,5 @@
 [project]
-name = "home-api"
+name = "pomelo"
 version = "0.1.0"
 description = "Household pantry: stock in the pantry, fridge and freezer"
 readme = "README.md"

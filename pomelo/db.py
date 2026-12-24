@@ -18,7 +18,7 @@ def migrate(url: str) -> list[str]:
         # two processes starting at once must not both apply a file
         conn.execute("SELECT pg_advisory_xact_lock(hashtext('pantry.migrate'))")
         # CREATE SCHEMA IF NOT EXISTS needs CREATE on the database even when the
-        # schema is there, and home_api does not have it
+        # schema is there, and pomelo does not have it
         if conn.execute("SELECT to_regnamespace('pantry')").fetchone()[0] is None:
             conn.execute("CREATE SCHEMA IF NOT EXISTS pantry")
         conn.execute(

@@ -8,12 +8,15 @@ from itertools import product
 import psycopg
 from psycopg.rows import dict_row
 
-from home_api import rules, stock
-from home_api.rules import MUST_CONFIRM, needs_date
+from pomelo import rules, stock
+from pomelo.rules import MUST_CONFIRM, needs_date
 
 CATEGORIES = [None, "poultry", "milk", "pasta", "bread", "hard_cheese"]
 # best_before in days from today, and its provenance
-DATES = [None, (-2, "default"), (5, "default"), (-2, "printed"), (5, "printed")]
+DATES = [None] + [(d, p) for d in (-2, 0, 3, 5) for p in ("default", "printed")]
+# undated lots that had a date once: that date, in days from today
+DATES += [(-2, "removed"), (5, "removed")]
+SOON = 3
 FLAGS = [None, "thawed", "bought_frozen", "frozen_undated", "confirmed_at"]
 
 
@@ -46,6 +49,7 @@ class Harness:
         self.conn, self.rule = conn, None
         self.today = stock.today(conn)
         self.seen = set()
+        self.by_date = set()  # listings met on "by date only" rows
         decide = rules.decide
 
         def spy(facts):
@@ -81,7 +85,7 @@ class Harness:
         ).fetchone()
 
     def asked(self, lot_id):
-        for row in stock.review_queue(self.conn, 3):
+        for row in stock.review_queue(self.conn, SOON):
             if row["stock_lot_id"] == lot_id:
                 if "check the printed use-by date" in row["reasons"]:
                     return "check"
@@ -89,9 +93,19 @@ class Harness:
                     return "undated"
         return None
 
+    def date_listing(self, lot_id):
+        for row in stock.review_queue(self.conn, SOON):
+            if row["stock_lot_id"] == lot_id:
+                return [r for r in row["reasons"] if r in ("past its date", "use soon")]
+        return []
+
     def existing(self, category, place, date, flag):
         item = self.product(category)
         days, provenance = date or (None, "none")
+        removed = None
+        if provenance == "removed":
+            removed = self.today + timedelta(days)
+            days, provenance = None, "none"
         flags = {"thawed": False, "bought_frozen": False, "frozen_undated": False}
         flags["confirmed_at"] = None
         if flag:
@@ -101,8 +115,9 @@ class Harness:
             product_id=item["product_id"],
             location_id=place["location_id"],
             stocked_on=self.today,
-            best_before=None if date is None else self.today + timedelta(days),
+            best_before=None if days is None else self.today + timedelta(days),
             date_provenance=provenance,
+            removed_date=removed,
             **flags,
         )
         stock.record(self.conn, lot, "in", 1)
@@ -111,11 +126,25 @@ class Harness:
     def check_queue(self, lot, before):
         want = expected(self.rule.queued, lot, before)
         assert self.asked(lot["stock_lot_id"]) == want, (self.rule.id, lot)
+        best, listed = lot["best_before"], []
+        if best and best < self.today:
+            listed = ["past its date"]
+        elif best and best <= self.today + timedelta(SOON):
+            listed = ["use soon"]
+        got = self.date_listing(lot["stock_lot_id"])
+        assert got == listed, (self.rule.id, lot)
+        if self.rule.queued == rules.BY_DATE:
+            self.by_date.add(tuple(got))
 
     def check_safety(self, event, old, new):
         was, now = old["best_before"], new["best_before"]
         where = self.rule.id, old, new
         if was is None:
+            removed = old["removed_date"]
+            if removed and now is None:
+                assert new["removed_date"] == removed, where
+            elif removed and not (self.rule.id == "M6" and removed >= self.today):
+                assert now <= removed, where  # no later than the date taken away
             unknown = old["frozen_undated"] or old["thawed"]
             if event == "move":
                 if needs_date(old["food_category"]) or old["frozen_undated"]:
@@ -199,7 +228,7 @@ def test_every_row_matches_the_code_and_is_safe(app_url, monkeypatch):
                 act()
 
         for category, place in product(CATEGORIES, world.places[:3]):
-            for days, frozen in product([None, -2, 5], [False, True]):
+            for days, frozen in product([None, -2, 0, 3, 5], [False, True]):
                 case(lambda: world.add(category, place, days, frozen))
             for date, flag in product(DATES, FLAGS):
                 state = category, place, date, flag
@@ -212,3 +241,4 @@ def test_every_row_matches_the_code_and_is_safe(app_url, monkeypatch):
                 case(lambda: world.correct(*world.existing(*state)))
 
     assert world.seen == {rule.id for rule in rules.RULES}
+    assert world.by_date == {(), ("past its date",), ("use soon",)}
