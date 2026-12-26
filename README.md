@@ -28,6 +28,7 @@ Settings, from the environment or `.env`:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `POMELO_POSTGRES_URL` | required | the database, as role `pomelo` |
+| `POMELO_RECIPE_WRITER_POSTGRES_URL` | empty | the same database, as role `pantry_recipe_writer`; needed to add recipes |
 | `POMELO_OIDC_ISSUER` | required | Pocket ID's address, exactly as its discovery document names it |
 | `POMELO_OIDC_CLIENT_ID` | required | |
 | `POMELO_OIDC_CLIENT_SECRET` | required | |
@@ -110,6 +111,58 @@ depends on is dropped by the next run, even one you have since given a password.
 without the comment are never dropped.
 
 To install the hook: `uv run pre-commit install`.
+
+## Recipes
+
+Recipes are written by people: typed in, or imported from an address you paste. Nothing
+here generates one.
+
+### Setting up
+
+The recipe tables are not made by this app. After its first start, run code-mgr's
+`pantry-recipes.sql` once as the superuser (on the NAS,
+`config/postgres/post-migrate/pantry-recipes.sql`), and set
+`POMELO_RECIPE_WRITER_POSTGRES_URL` to the same database as role
+`pantry_recipe_writer`. The app picks the tables up without a restart and adds its own
+`meal` table and `cookable` views. Only the writer role can write recipes; without the
+setting they can be read and cooked but not added.
+
+### Adding
+
+- **Type one in:** title, servings, method and ingredients.
+- **Import:** paste a web address. The page's schema.org Recipe data (JSON-LD or
+  microdata) is shown for you to check; nothing is saved until you press Save, and what
+  the page does not say stays empty. Only public http and https addresses are fetched,
+  checked again on every redirect, without cookies, up to 2 MB. One 15-second limit
+  covers the name lookup, the fetch and the reading, which runs in a separate process.
+  Ports 80 and 443 are assumed; an address that names another port is fetched there,
+  under the same rule. One import runs at a time; a second is asked to try again.
+- An ingredient is matched to a product by a remembered name, or a product of exactly
+  that name. The rest wait on the Review screen for you to pick the product.
+
+### Changing and deleting
+
+A saved recipe can be edited or deleted (with a confirmation). The origin and source
+address of an imported recipe never change. Deleting a recipe keeps the meals logged
+from it, under the title they were cooked as.
+
+### What can I cook?
+
+Stock on hand is compared with each recipe. Recipes you can make are listed first by how
+many products they use that expire within `POMELO_EXPIRY_DAYS`; then those missing one
+item, which one tap adds to the shopping list.
+
+- Weights (g, kg, mg, oz, lb) and volumes (ml, cl, l, tsp 5 ml, tbsp 15 ml) are
+  converted to the product's unit. Where they cannot be (a count against grams, "a
+  pinch"), having any is enough and the recipe says amounts were not checked.
+- Stock past its date still counts, and is flagged.
+- An ingredient that is not matched keeps a recipe out of both lists.
+
+### Cooking
+
+The amounts are filled in from the recipe for you to change before saving. The oldest
+stock is used first, the freezer last. If you enter more than is recorded, nothing is
+saved until you confirm; confirming uses up what is there. Stock never goes below zero.
 
 ## Expiry rules
 

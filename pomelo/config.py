@@ -14,6 +14,25 @@ def _list(text: str) -> frozenset[str]:
     return frozenset(part.strip() for part in text.split(",") if part.strip())
 
 
+def _check_url(value: str, name: str) -> None:
+    # libpq quotes what it cannot parse, which may be part of the password, so
+    # check here and say nothing about the value
+    try:
+        if not value.startswith("postgresql://"):
+            raise ValueError
+        parts = conninfo_to_dict(value)
+        # an unescaped / ? or @ in a password spills into these
+        if any("@" in parts.get(key, "") for key in ("host", "dbname")):
+            raise ValueError
+        if not all(p.isdigit() for p in parts.get("port", "").split(",") if p):
+            raise ValueError
+    except (ValueError, psycopg.Error):
+        raise ValueError(
+            f"{name} must be a valid postgresql:// URL"
+            " (percent-encode special characters in the password)"
+        ) from None
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="POMELO_",
@@ -27,6 +46,9 @@ class Settings(BaseSettings):
     # postgresql://... for role pomelo
     # aliased so that errors name the variable to set
     POSTGRES_URL: str = Field(validation_alias="POMELO_POSTGRES_URL")
+    # the same database as role pantry_recipe_writer, the only one that may write
+    # recipes; unset, recipes cannot be added
+    RECIPE_WRITER_POSTGRES_URL: SecretStr = SecretStr("")
     # the review queue lists stock dated this many days ahead, or sooner
     EXPIRY_DAYS: int = Field(3, ge=0, le=365)
 
@@ -119,20 +141,12 @@ class Settings(BaseSettings):
     @field_validator("POSTGRES_URL")
     @classmethod
     def _postgres_url(cls, value: str) -> str:
-        # libpq quotes what it cannot parse, which may be part of the password, so
-        # check here and say nothing about the value
-        try:
-            if not value.startswith("postgresql://"):
-                raise ValueError
-            parts = conninfo_to_dict(value)
-            # an unescaped / ? or @ in a password spills into these
-            if any("@" in parts.get(key, "") for key in ("host", "dbname")):
-                raise ValueError
-            if not all(p.isdigit() for p in parts.get("port", "").split(",") if p):
-                raise ValueError
-        except (ValueError, psycopg.Error):
-            raise ValueError(
-                "POMELO_POSTGRES_URL must be a valid postgresql:// URL"
-                " (percent-encode special characters in the password)"
-            ) from None
+        _check_url(value, "POMELO_POSTGRES_URL")
+        return value
+
+    @field_validator("RECIPE_WRITER_POSTGRES_URL")
+    @classmethod
+    def _writer_url(cls, value: SecretStr) -> SecretStr:
+        if value.get_secret_value():
+            _check_url(value.get_secret_value(), "POMELO_RECIPE_WRITER_POSTGRES_URL")
         return value

@@ -1,0 +1,19 @@
+<fieldset>
+  <input type="hidden" name="raw" value="{{ line.raw }}">
+  <input type="hidden" name="line_id" value="{{ line.line_id }}">
+  {% if line.raw %}<p>As written: {{ line.raw }}</p>{% endif %}
+  <label>Quantity <input name="quantity" inputmode="decimal" value="{{ line.quantity }}"></label>
+  <label>Unit
+    <select name="unit">
+      <option value="">none (a count)</option>
+      {% for u in units %}<option{% if u == line.unit %} selected{% endif %}>{{ u }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Ingredient <input name="name" maxlength="300" value="{{ line.name }}"></label>
+  <label>Needed?
+    <select name="need">
+      <option value="required">Required</option>
+      <option value="optional"{% if line.optional %} selected{% endif %}>Optional</option>
+    </select>
+  </label>
+</fieldset>

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ recipe.title }}</h1>
+<p>
+  {% if recipe.servings %}Serves {{ recipe.servings | qty }}.{% endif %}
+  {% if recipe.prep_minutes is not none %}Preparation {{ recipe.prep_minutes }} min.{% endif %}
+  {% if recipe.cook_minutes is not none %}Cooking {{ recipe.cook_minutes }} min.{% endif %}
+  {% if recipe.author %}By {{ recipe.author }}.{% endif %}
+  {% if link %}<a href="{{ link }}" rel="noreferrer noopener" target="_blank" hx-boost="false">Source</a>{% endif %}
+</p>
+<ul>
+  {% for line in recipe.lines %}
+  <li>{{ line.raw_text }}{% if line.optional %} (optional){% endif %}{% if not line.product_id %} (<a href="/review">to match</a>){% endif %}</li>
+  {% endfor %}
+</ul>
+<p style="white-space: pre-line">{{ recipe.method }}</p>
+{% if recipe.notes %}<p style="white-space: pre-line">{{ recipe.notes }}</p>{% endif %}
+<p><a href="/recipes/{{ recipe.recipe_id }}/cook">I am cooking this</a></p>
+{% if writable %}<p><a href="/recipes/{{ recipe.recipe_id }}/edit">Edit</a> <a href="/recipes/{{ recipe.recipe_id }}/delete">Delete</a></p>{% endif %}
+{% endblock %}

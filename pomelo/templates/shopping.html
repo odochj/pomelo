@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Shopping list</h1>
+<ul>
+  {% for row in rows %}
+  <li>{{ row.name }}{% if row.quantity %}, {{ row.quantity | qty }} {{ row.unit }}{% endif %}
+    <form method="post" action="/shopping/{{ row.shopping_list_item_id }}/done" hx-disabled-elt="find button"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button>Got it</button></form></li>
+  {% else %}
+  <li>Nothing to buy.</li>
+  {% endfor %}
+</ul>
+{% endblock %}

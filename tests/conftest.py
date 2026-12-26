@@ -7,8 +7,12 @@ POMELO_TEST_DATABASE_URL must be a superuser's.
 
 import os
 import re
+import shutil
 import signal
+import subprocess
+import threading
 import uuid
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -18,6 +22,7 @@ from psycopg.conninfo import make_conninfo
 
 from pomelo.app import app
 from pomelo.db import migrate
+from tests.site import Site
 
 ADMIN_URL = os.environ.get(
     "POMELO_TEST_DATABASE_URL", "postgresql://localhost:5432/postgres"
@@ -28,6 +33,7 @@ ROLES = {
     "pomelo": "LOGIN",
     "pantry_recipe_writer": "LOGIN",
     "ingestor": "LOGIN",
+    "ai_worker": "LOGIN",  # exists on the NAS; here to show it gets nothing
 }
 
 # Advisory locks belong to one database, and template1 cannot be copied while
@@ -37,6 +43,30 @@ MAINTENANCE_URL = make_conninfo(ADMIN_URL, dbname="postgres")
 TEST_ROLE = "created by the pomelo tests"
 # one session at a time, so none drops what another is still using
 LOCK = "SELECT pg_advisory_lock(hashtext('pomelo.tests'))"
+
+RECIPE_SQL = Path(
+    os.environ.get(
+        "POMELO_RECIPES_SQL",
+        Path(__file__).parents[2] / "managers/code/sql/pantry-recipes.sql",
+    )
+)
+PSQL = (
+    shutil.which("psql") or "/Applications/Postgres.app/Contents/Versions/17/bin/psql"
+)
+needs_recipe_sql = pytest.mark.skipif(
+    not (RECIPE_SQL.exists() and Path(PSQL).exists()),
+    reason="needs code-mgr's pantry-recipes.sql and psql",
+)
+
+
+def apply_recipe_sql(url: str) -> None:
+    """As run by hand on the NAS, by the superuser."""
+    subprocess.run(
+        [PSQL, "-X", "-q", "-d", url, "-f", str(RECIPE_SQL)],
+        check=True,
+        capture_output=True,
+    )
+
 
 # the schema part of the init SQL
 PANTRY_SCHEMA = """
@@ -151,3 +181,13 @@ def client(app_url, monkeypatch):
 def db(app_url):
     with psycopg.connect(app_url, autocommit=True) as conn:
         yield conn
+
+
+@pytest.fixture
+def site():
+    found = Site()
+    thread = threading.Thread(target=found.server.serve_forever, daemon=True)
+    thread.start()
+    yield found
+    found.server.shutdown()
+    found.server.server_close()

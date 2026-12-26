@@ -4,6 +4,7 @@ The recipe tables are not created here, or anywhere in this repo: they come from
 code-mgr's pantry-recipes.sql, run by hand after the first start.
 """
 
+import logging
 from pathlib import Path
 
 import psycopg
@@ -26,12 +27,33 @@ def migrate(url: str) -> list[str]:
             "name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
         )
         done = {r[0] for r in conn.execute("SELECT name FROM pantry.schema_migration")}
-        for path in sorted(MIGRATIONS.glob("*.sql")):
-            if path.name in done:
-                continue
-            conn.execute(path.read_text())
-            conn.execute(
-                "INSERT INTO pantry.schema_migration (name) VALUES (%s)", [path.name]
-            )
-            applied.append(path.name)
+
+        def apply(paths, prefix=""):
+            for path in sorted(paths):
+                name = prefix + path.name
+                if name in done:
+                    continue
+                conn.execute(path.read_text())
+                conn.execute(
+                    "INSERT INTO pantry.schema_migration (name) VALUES (%s)", [name]
+                )
+                applied.append(name)
+
+        apply(MIGRATIONS.glob("*.sql"))
+        # what builds on the recipe tables waits until they have been made
+        if conn.execute(
+            "SELECT to_regclass('pantry.recipe') IS NOT NULL"
+            "   AND to_regclass('pantry.recipe_ingredient') IS NOT NULL"
+        ).fetchone()[0]:
+            before = len(applied)
+            try:
+                with conn.transaction():  # a savepoint: the rest still commits
+                    apply(
+                        (MIGRATIONS / "after_recipes").glob("*.sql"), "after_recipes/"
+                    )
+            except psycopg.Error:
+                del applied[before:]
+                logging.getLogger("pomelo").exception(
+                    "The recipe pages are off: their migration failed"
+                )
     return applied

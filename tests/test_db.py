@@ -1,25 +1,15 @@
-import os
 import re
-import shutil
-import subprocess
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
-from pathlib import Path
 
 import psycopg
 import pytest
 
 from pomelo import db as pomelo_db
 from pomelo.db import MIGRATIONS, migrate
-from tests.conftest import as_role
+from tests.conftest import RECIPE_SQL, apply_recipe_sql, as_role, needs_recipe_sql
 
-RECIPE_SQL = Path(
-    os.environ.get(
-        "POMELO_RECIPES_SQL",
-        Path(__file__).parents[2] / "managers/code/sql/pantry-recipes.sql",
-    )
-)
 # used when code-mgr's file is not there (CI)
 RECIPE_NAMES = {
     "recipe",
@@ -27,9 +17,6 @@ RECIPE_NAMES = {
     "recipe_source_url_key",
     "recipe_ingredient_product_idx",
 }
-PSQL = (
-    shutil.which("psql") or "/Applications/Postgres.app/Contents/Versions/17/bin/psql"
-)
 
 
 def add_product(db, name="Oats", unit="g"):
@@ -161,17 +148,10 @@ def test_migrations_create_nothing_named_like_the_recipe_tables(db):
     assert not [name for name in created if name.startswith("recipe")]
 
 
-@pytest.mark.skipif(
-    not (RECIPE_SQL.exists() and Path(PSQL).exists()),
-    reason="needs code-mgr's pantry-recipes.sql and psql",
-)
+@needs_recipe_sql
 def test_recipe_ddl_applies_on_top_of_the_migrations(app_url, empty_url):
     for _ in range(2):  # it says it is safe to re-run
-        subprocess.run(
-            [PSQL, "-X", "-q", "-d", empty_url, "-f", str(RECIPE_SQL)],
-            check=True,
-            capture_output=True,
-        )
+        apply_recipe_sql(empty_url)
     title = f"test {uuid.uuid4().hex}"
     insert = "INSERT INTO pantry.recipe (title, origin) VALUES (%s, 'manual')"
 
@@ -183,4 +163,6 @@ def test_recipe_ddl_applies_on_top_of_the_migrations(app_url, empty_url):
         with psycopg.connect(as_role(empty_url, role)) as conn:
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 conn.execute(insert, [title])
-    assert migrate(app_url) == []  # a later start is unaffected
+    # the next start builds on the tables, once
+    assert migrate(app_url) == ["after_recipes/001_cooking.sql"]
+    assert migrate(app_url) == []

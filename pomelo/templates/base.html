@@ -15,7 +15,7 @@
 </head>
 <body hx-boost="true">
   <div hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'>
-  <nav><a href="/">Stock</a> <a href="/review">Review</a> <a href="/products">Products</a> <a href="/locations">Locations</a>
+  <nav><a href="/">Stock</a> <a href="/review">Review</a> <a href="/recipes">Recipes</a> <a href="/shopping">Shopping</a> <a href="/products">Products</a> <a href="/locations">Locations</a>
     {% if signed_in %}<form method="post" action="/logout" hx-boost="false"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button>Sign out</button></form>{% endif %}</nav>
   <main>
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}

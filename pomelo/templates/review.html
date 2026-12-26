@@ -17,6 +17,21 @@
   <form method="post" action="/review/{{ row.stock_lot_id }}/discard"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button>Thrown away</button></form>
 </section>
 {% else %}
-<p>Nothing to check.</p>
+{% if not unmapped %}<p>Nothing to check.</p>{% endif %}
 {% endfor %}
+{% if unmapped %}
+<h2>Recipe ingredients to match</h2>
+<p>Which product is each one? Add a missing one under <a href="/products">Products</a>.</p>
+{% for line in unmapped %}
+<form method="post" action="/recipes/ingredients/{{ line.recipe_ingredient_id }}/product" hx-disabled-elt="find button"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label>{{ line.raw_text }} (in {{ line.title }})
+    <select name="product_id" required>
+      <option value="">-</option>
+      {% for p in products %}<option value="{{ p.product_id }}">{{ p.name }} ({{ p.unit }})</option>{% endfor %}
+    </select>
+  </label>
+  <button>Match</button>
+</form>
+{% endfor %}
+{% endif %}
 {% endblock %}

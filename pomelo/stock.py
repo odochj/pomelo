@@ -83,12 +83,16 @@ def keep_within(
     return dated, None
 
 
-def record(conn, lot: dict, kind: str, quantity: Decimal) -> None:
+def record(conn, lot: dict, kind: str, quantity: Decimal, meal: int = None) -> None:
+    row = {key: lot[key] for key in ("stock_lot_id", "product_id", "location_id")}
+    row |= {"kind": kind, "quantity": quantity}
+    # the column exists only once the recipe tables do
+    if meal is not None:
+        row["meal_id"] = meal
     conn.execute(
-        "INSERT INTO pantry.stock_movement"
-        " (stock_lot_id, product_id, location_id, kind, quantity)"
-        " VALUES (%s, %s, %s, %s, %s)",
-        [lot["stock_lot_id"], lot["product_id"], lot["location_id"], kind, quantity],
+        f"INSERT INTO pantry.stock_movement ({', '.join(row)})"
+        f" VALUES ({', '.join(['%s'] * len(row))})",
+        list(row.values()),
     )
 
 

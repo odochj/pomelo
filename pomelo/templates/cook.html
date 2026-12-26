@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Cook {{ recipe.title }}</h1>
+<p>Change the amounts to what you used. Nothing is taken from stock until you press Save.</p>
+<form method="post" action="/recipes/{{ recipe.recipe_id }}/cook" hx-disabled-elt="find button"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="key" value="{{ key }}">
+  {% for r in rows %}
+  <label>{{ r.product }} ({{ r.unit }}; {{ r.have | qty }} in stock{% if r.optional %}; optional{% endif %}{% if r.unchecked %}; amount not known from the recipe{% endif %})
+    <input type="hidden" name="product_id" value="{{ r.product_id }}">
+    <input name="amount" inputmode="decimal" value="{{ amounts.get(r.product_id, '') }}">
+    {% if r.past %}<strong>Some is past its date: check it. The oldest is used first.</strong>{% endif %}
+    {% if r.product_id in short %}<strong class="error">More than is recorded.</strong>{% endif %}
+  </label>
+  {% else %}
+  <p>No ingredient is matched to a product, so no stock will change.</p>
+  {% endfor %}
+  {% if short %}
+  <p class="error" role="alert">Nothing has been saved yet: you entered more than is in stock.</p>
+  <label><input type="checkbox" name="use_up" value="true"> Use up what is there and save</label>
+  {% endif %}
+  <button>Save</button>
+</form>
+{% endblock %}

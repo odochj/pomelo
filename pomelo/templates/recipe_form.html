@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{% if recipe.recipe_id %}Edit recipe{% elif recipe.source_url %}Check the imported recipe{% else %}New recipe{% endif %}</h1>
+{% if recipe.recipe_id and recipe.source_url %}<p>From {{ recipe.source_url }}. The source cannot be changed.</p>{% elif recipe.source_url %}<p>From {{ recipe.source_url }}. Nothing is saved until you press Save. What the page did not say is left empty.</p>{% endif %}
+<form method="post" action="/recipes{% if recipe.recipe_id %}/{{ recipe.recipe_id }}{% endif %}" hx-disabled-elt="find button[type=submit]"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% if not recipe.recipe_id %}<input type="hidden" name="source_url" value="{{ recipe.source_url }}">{% endif %}
+  <label>Title <input name="title" maxlength="200" required value="{{ recipe.title }}"></label>
+  <label>Servings <input name="servings" inputmode="decimal" value="{{ recipe.servings }}"></label>
+  <label>Preparation minutes <input name="prep_minutes" inputmode="numeric" value="{{ recipe.prep_minutes }}"></label>
+  <label>Cooking minutes <input name="cook_minutes" inputmode="numeric" value="{{ recipe.cook_minutes }}"></label>
+  <label>Author <input name="author" maxlength="200" value="{{ recipe.author }}"></label>
+  <div id="ingredients">
+    {% for line in recipe.lines %}{% include "recipe_row.html" %}{% endfor %}
+  </div>
+  <button type="button" hx-get="/recipes/new/row" hx-target="#ingredients" hx-swap="beforeend">Another ingredient</button>
+  <label>Method <textarea name="method" rows="12" maxlength="20000">{{ recipe.method }}</textarea></label>
+  <label>Notes <textarea name="notes" rows="3" maxlength="2000">{{ recipe.notes }}</textarea></label>
+  <button type="submit">Save</button>
+</form>
+{% endblock %}

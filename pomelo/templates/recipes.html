@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>What can I cook?</h1>
+{% if not ready %}
+<p>{{ off }}</p>
+{% else %}
+{% if writable %}
+<p><a href="/recipes/new">Type a recipe in</a></p>
+<form method="post" action="/recipes/import" hx-disabled-elt="find button"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <label>Or import from a web address <input name="url" type="url" maxlength="2000" required></label>
+  <button>Fetch</button>
+</form>
+{% else %}
+<p>Recipes cannot be added until the recipe writer is configured: see the README.</p>
+{% endif %}
+<h2>Can make now</h2>
+<ul>
+  {% for r in full %}
+  <li><a href="/recipes/{{ r.recipe_id }}">{{ r.title }}</a>
+    {% if r.soon %}(uses {{ r.soon }} expiring soon){% endif %}
+    {% if r.unchecked %}(some amounts not checked){% endif %}
+    {% if r.past %}<strong>some stock is past its date</strong>{% endif %}</li>
+  {% else %}
+  <li>Nothing yet.</li>
+  {% endfor %}
+</ul>
+<h2>Missing one thing</h2>
+<ul>
+  {% for r in almost %}
+  <li><a href="/recipes/{{ r.recipe_id }}">{{ r.title }}</a>: needs {{ r.product }}
+    {% if r.soon %}(uses {{ r.soon }} expiring soon){% endif %}
+    <form method="post" action="/recipes/{{ r.recipe_id }}/shop" hx-disabled-elt="find button"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="product_id" value="{{ r.product_id }}"><button>Add to shopping list</button></form></li>
+  {% else %}
+  <li>None.</li>
+  {% endfor %}
+</ul>
+{% if others %}
+<h2>Other recipes</h2>
+<ul>
+  {% for r in others %}
+  <li><a href="/recipes/{{ r.recipe_id }}">{{ r.title }}</a>:
+    {% if r.missing %}{{ r.missing }} missing{% endif %}
+    {% if r.unmapped %}<a href="/review">{{ r.unmapped }} to match</a>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endif %}
+{% endblock %}

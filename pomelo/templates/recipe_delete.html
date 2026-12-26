@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Delete {{ recipe.title }}?</h1>
+<p>The recipe and its ingredients are removed for good. Meals you have logged stay.</p>
+<form method="post" action="/recipes/{{ recipe.recipe_id }}/delete" hx-disabled-elt="find button"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="confirm" value="yes">
+  <button>Delete it</button>
+</form>
+<p><a href="/recipes/{{ recipe.recipe_id }}">Keep it</a></p>
+{% endblock %}
