@@ -14,7 +14,7 @@
 
 <h2>Add or remove stock</h2>
 {% if products %}
-<form method="post" action="/stock" hx-disabled-elt="find button">
+<form method="post" action="/stock" hx-disabled-elt="find button"><input type="hidden" name="csrf_token" value="{{ csrf }}">
   <label>Product
     <select name="product_id" required
             onchange="this.form.box_for.value = this.value; this.form.bought_frozen.checked = 'frozen' in this.selectedOptions[0].dataset">

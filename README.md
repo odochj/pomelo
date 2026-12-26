@@ -20,11 +20,55 @@ migrations create no recipe tables (see below).
     cp .env.example .env
     ./tasks run-api      # http://localhost:8000
 
-The app applies `pomelo/migrations/` at start-up. It has no login of its own yet, so
-do not expose it beyond a trusted network.
+The app applies `pomelo/migrations/` at start-up. It will not start until login is
+set up, or switched off for local development (below).
 
-Settings, from the environment or `.env`: `POMELO_POSTGRES_URL` (required) and
-`POMELO_EXPIRY_DAYS`.
+Settings, from the environment or `.env`:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `POMELO_POSTGRES_URL` | required | the database, as role `pomelo` |
+| `POMELO_OIDC_ISSUER` | required | Pocket ID's address, exactly as its discovery document names it |
+| `POMELO_OIDC_CLIENT_ID` | required | |
+| `POMELO_OIDC_CLIENT_SECRET` | required | |
+| `POMELO_OIDC_REDIRECT_URL` | required | this app's address followed by `/auth/callback` |
+| `POMELO_SESSION_SECRET` | required | signs the cookies; 32 characters or more (`openssl rand -hex 32`) |
+| `POMELO_SESSION_HOURS` | 168 | how long a sign-in lasts, 1 to 720 |
+| `POMELO_OIDC_SCOPES` | `openid profile email` | `groups` is added when groups are restricted |
+| `POMELO_OIDC_ALLOWED_SUBJECTS` | empty | comma-separated `sub` values |
+| `POMELO_OIDC_ALLOWED_EMAILS` | empty | comma-separated; only verified emails match |
+| `POMELO_OIDC_ALLOWED_GROUPS` | empty | comma-separated group names |
+| `POMELO_AUTH_DISABLED` | `false` | `true` removes the login: local development only |
+| `POMELO_EXPIRY_DAYS` | 3 | how far ahead the Review screen looks |
+
+## Login
+
+Every page needs a sign-in through [Pocket ID](https://pocket-id.org); only `/health`,
+`/login` and `/auth/callback` are open. In Pocket ID, add an OIDC client:
+
+- **Client type:** confidential (leave "public client" off). Turn PKCE on.
+- **Callback URL:** `https://pomelo.home.<domain>/auth/callback`
+- **Logout callback URL:** `https://pomelo.home.<domain>/login`
+- **Scopes** the app asks for: `openid profile email`, plus `groups` if you restrict by
+  group.
+
+Set the client ID and secret, and the issuer (`https://id.home.<domain>`). The app must
+be able to reach the issuer at that address too, not only the browser.
+
+With all three `ALLOWED` lists unset, anyone Pocket ID signs in gets in, and the app
+warns so at start-up. Otherwise an account needs to match one of them. A list that is set
+but names nobody stops the app starting. Email and groups are read from the ID token.
+
+Sessions are kept in `pantry.web_session`; the cookie holds only a signed random id.
+Signing out ends the session here, and at the provider if it offers that. Changing
+`POMELO_SESSION_SECRET` signs everyone out.
+
+### Local development
+
+Either set `POMELO_AUTH_DISABLED=true` with no `POMELO_OIDC_*` setting (the app warns
+loudly at start-up; never do this on a shared network), or point the settings at a Pocket ID client whose callback is
+`http://localhost:8000/auth/callback`. The cookies are `Secure`: Chrome and Firefox
+accept them on `http://localhost`, Safari does not.
 
 ### Deploy
 

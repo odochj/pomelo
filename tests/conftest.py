@@ -139,8 +139,11 @@ def app_url(empty_url):
 
 @pytest.fixture
 def client(app_url, monkeypatch):
+    """Login is off here (tests/test_auth.py covers it); CSRF still applies."""
     monkeypatch.setenv("POMELO_POSTGRES_URL", app_url)
+    monkeypatch.setenv("POMELO_AUTH_DISABLED", "true")
     with TestClient(app) as test_client:
+        test_client.headers["X-CSRF-Token"] = app.state.dev_csrf
         yield test_client
 
 

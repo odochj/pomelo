@@ -6,7 +6,7 @@
   {% for row in rows %}
   <tr><td>{{ row.name }}</td><td>{{ row.location }}</td>
       <td>{{ "{:f}".format(row.quantity.normalize()) }} {{ row.unit }}</td>
-      <td><form method="post" action="/products/{{ row.product_id }}/category">
+      <td><form method="post" action="/products/{{ row.product_id }}/category"><input type="hidden" name="csrf_token" value="{{ csrf }}">
         <select name="food_category" aria-label="Category of {{ row.name }}">
           <option value="">none</option>
           {% for c in categories %}<option value="{{ c }}"{% if c == row.food_category %} selected{% endif %}>{{ c | replace("_", " ") }}</option>{% endfor %}
@@ -19,7 +19,7 @@
 </table>
 
 <h2>New product</h2>
-<form method="post" action="/products" hx-disabled-elt="find button">
+<form method="post" action="/products" hx-disabled-elt="find button"><input type="hidden" name="csrf_token" value="{{ csrf }}">
   <label>Name <input name="name" maxlength="{{ name_max }}" required></label>
   <label>Counted in
     <select name="unit">{% for u in units %}<option>{{ u }}</option>{% endfor %}</select>

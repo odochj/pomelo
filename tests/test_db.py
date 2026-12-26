@@ -121,8 +121,11 @@ def test_ingestor_reads_every_relation_and_writes_none(app_url, empty_url):
             " WHERE c.relnamespace = 'pantry'::regnamespace"
             "   AND c.relkind IN ('r', 'v', 'm', 'p')"
         ).fetchall()
+    sessions = [r for r in rows if r[0] == "web_session"]
+    rows = [r for r in rows if r[0] != "web_session"]
     assert len(rows) >= 5
     assert [r for r in rows if r[1:] != (True, False)] == []
+    assert sessions == [("web_session", False, False)]  # logins are not data
 
 
 def test_recipe_writer_may_read_and_reference_products_only(app_url, empty_url):

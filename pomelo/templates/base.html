@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pantry</title>
-  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
+  <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
   <link rel="icon" href="/static/icon.svg">
   <link rel="stylesheet" href="/static/app.css">
   <!-- every form and link works without it -->
@@ -13,11 +14,14 @@
           crossorigin="anonymous" defer></script>
 </head>
 <body hx-boost="true">
-  <nav><a href="/">Stock</a> <a href="/review">Review</a> <a href="/products">Products</a> <a href="/locations">Locations</a></nav>
+  <div hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'>
+  <nav><a href="/">Stock</a> <a href="/review">Review</a> <a href="/products">Products</a> <a href="/locations">Locations</a>
+    {% if signed_in %}<form method="post" action="/logout" hx-boost="false"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button>Sign out</button></form>{% endif %}</nav>
   <main>
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     {% if warning %}<p class="error" role="status">{{ warning }}</p>{% endif %}
     {% block content %}{% endblock %}
   </main>
+  </div>
 </body>
 </html>

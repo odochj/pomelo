@@ -1,5 +1,7 @@
 """The pantry web app: server-rendered pages, boosted by HTMX."""
 
+import logging
+import secrets
 import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date
@@ -10,17 +12,29 @@ from typing import Annotated
 import psycopg
 from fastapi import FastAPI, Form, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from psycopg.rows import dict_row
 
+from pomelo import auth, headers, oidc
 from pomelo import stock as lots
 from pomelo.config import Settings
 from pomelo.db import migrate
 
 HERE = Path(__file__).parent
-templates = Jinja2Templates(directory=HERE / "templates")
+
+
+def _login_context(request: Request) -> dict:
+    return {
+        "csrf": getattr(request.state, "csrf", ""),
+        "signed_in": getattr(request.state, "signed_in", False),
+    }
+
+
+templates = Jinja2Templates(
+    directory=HERE / "templates", context_processors=[_login_context]
+)
 
 UNITS = ("g", "ml", "each")
 NAME_MAX = 200  # also a check on pantry.product
@@ -57,11 +71,41 @@ async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.url = settings.POSTGRES_URL
     app.state.expiry_days = settings.EXPIRY_DAYS
+    app.state.settings = settings
+    app.state.dev_csrf = secrets.token_urlsafe(32)
+    if settings.auth_disabled:
+        logging.getLogger("pomelo").warning(
+            "POMELO_AUTH_DISABLED is set: there is NO LOGIN. Anyone who can reach"
+            " this server can read and change everything. Local development only."
+        )
+        app.state.oidc = None
+    else:
+        if not any(settings.allowed):
+            logging.getLogger("pomelo").warning(
+                "No POMELO_OIDC_ALLOWED_* list is set: any account at the issuer can"
+                " sign in."
+            )
+        app.state.oidc = oidc.Provider(
+            settings.OIDC_ISSUER,
+            settings.OIDC_CLIENT_ID,
+            settings.OIDC_CLIENT_SECRET,
+            settings.OIDC_REDIRECT_URL,
+        )
     migrate(app.state.url)
     yield
 
 
-app = FastAPI(title="Pomelo", lifespan=lifespan)
+# no slash redirects: behind the TLS proxy they would point at http://
+app = FastAPI(
+    title="Pomelo",
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    redirect_slashes=False,
+)
+app.add_middleware(auth.Guard)
+app.add_middleware(headers.SecurityHeaders)  # added last, so it wraps the guard
+app.include_router(auth.router)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
 
@@ -93,6 +137,12 @@ def _locations(conn) -> list[dict]:
     return conn.execute(
         "SELECT location_id, name, kind FROM pantry.location ORDER BY location_id"
     ).fetchall()
+
+
+@app.exception_handler(Exception)
+def failed(request: Request, exc: Exception):
+    # answered outside the middleware, so it needs the headers itself
+    return PlainTextResponse("Internal Server Error", 500, headers.SECURITY)
 
 
 @app.exception_handler(RequestValidationError)

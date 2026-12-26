@@ -8,13 +8,13 @@
     {% if row.best_before %}{{ row.best_before }} ({{ provenance[row.date_provenance] }}).{% endif %}
     <strong>{{ row.reasons | join(", ") }}</strong></p>
   {% if row.confirmable %}
-  <form method="post" action="/review/{{ row.stock_lot_id }}/confirm"><button>Confirm</button></form>
+  <form method="post" action="/review/{{ row.stock_lot_id }}/confirm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button>Confirm</button></form>
   {% endif %}
-  <form method="post" action="/review/{{ row.stock_lot_id }}/date">
+  <form method="post" action="/review/{{ row.stock_lot_id }}/date"><input type="hidden" name="csrf_token" value="{{ csrf }}">
     <label>Correct date <input name="best_before" type="date" required></label>
     <button>Save date</button>
   </form>
-  <form method="post" action="/review/{{ row.stock_lot_id }}/discard"><button>Thrown away</button></form>
+  <form method="post" action="/review/{{ row.stock_lot_id }}/discard"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button>Thrown away</button></form>
 </section>
 {% else %}
 <p>Nothing to check.</p>
